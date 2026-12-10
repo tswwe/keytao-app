@@ -147,6 +147,8 @@ internal object KeytaoImeInteractionTuning {
     const val LONG_PRESS_DELAY_DEFAULT_MS = 300L
     const val LONG_PRESS_DELAY_MAX_MS = 700L
     const val SLIDE_RETARGET_HYSTERESIS_DP = 8f
+    const val SWIPE_HORIZONTAL_AXIS_RATIO = 1.2f
+    const val SWIPE_RELEASE_CONE_RATIO = 0.9f
     const val BOUNCE_INTERVAL_MS = 40L
     const val BOUNCE_DISTANCE_DP = 12.6f
     const val KEYBOARD_DISMISS_VELOCITY_DP_PER_SECOND = 600f
@@ -197,7 +199,9 @@ internal fun swipeDirection(dx: Float, dy: Float, thresholdPx: Float, horizontal
     val ax = kotlin.math.abs(dx)
     val ay = kotlin.math.abs(dy)
     return when {
-        horizontalEnabled && ax >= thresholdPx && ax > ay -> if (dx < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT
+        horizontalEnabled && ax >= thresholdPx &&
+            ax > ay * KeytaoImeInteractionTuning.SWIPE_HORIZONTAL_AXIS_RATIO ->
+            if (dx < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT
         ay >= thresholdPx -> if (dy < 0f) SwipeDirection.UP else SwipeDirection.DOWN
         else -> SwipeDirection.TAP
     }

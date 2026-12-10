@@ -122,6 +122,7 @@ class KeytaoKeyboardView @JvmOverloads constructor(
         var currentX: Float = downX,
         var currentY: Float = downY,
         var longPressConsumed: Boolean = false,
+        var swipeLatch: SwipeDirection? = null,
         var backspaceGestureUnits: Int = 0,
         var backspaceGestureConsumed: Boolean = false,
         var alternatePanel: AlternatePanel? = null,
@@ -5781,8 +5782,14 @@ class KeytaoKeyboardView @JvmOverloads constructor(
     }
 
     // Null only for the unset side of a key with one of swipeLeft/swipeRight: nothing is sent.
-    private fun resolveCommand(key: KeySpec, deltaX: Float, deltaY: Float): KeyCommand? {
-        val direction = swipeDirection(deltaX, deltaY, dp(config.swipeThresholdDp), hasHorizontalSwipe(key))
+    private fun resolveCommand(
+        key: KeySpec,
+        deltaX: Float,
+        deltaY: Float,
+        forcedDirection: SwipeDirection? = null,
+    ): KeyCommand? {
+        val direction = forcedDirection
+            ?: swipeDirection(deltaX, deltaY, dp(config.swipeThresholdDp), hasHorizontalSwipe(key))
         return resolveKeyCommand(key, direction, isEnglishMode, config.flickKeysEnabled, actionForMode(key))
             ?.let(::applyShift)
     }
@@ -8007,7 +8014,13 @@ class KeytaoKeyboardView @JvmOverloads constructor(
             if (handleSpaceCursorDrag(touch, pointerId, x)) {
                 continue
             }
-            if (touchSwipeDirection(touch, x, y) != SwipeDirection.TAP) {
+            if (touch.swipeLatch != null && touch.originKey.rect.contains(x, y)) {
+                touch.swipeLatch = null
+            }
+            if (touch.swipeLatch == null) {
+                touchSwipeDirection(touch, x, y).takeIf { it != SwipeDirection.TAP }?.let { touch.swipeLatch = it }
+            }
+            if (touch.swipeLatch != null) {
                 if (touch.keyIndex != touch.originKeyIndex) {
                     moveKeyTouch(touch, touch.originKey, touch.originKeyIndex, x, y, event.eventTime)
                 }
@@ -8080,6 +8093,7 @@ class KeytaoKeyboardView @JvmOverloads constructor(
                 deltaY = if (composingSpace) 0f else y - touch.downY,
                 feedbackAlreadyDelivered = true,
                 touch = fxTouch,
+                forcedDirection = touch.swipeLatch,
             )
         }
         return true
@@ -8148,8 +8162,9 @@ class KeytaoKeyboardView @JvmOverloads constructor(
         deltaY: Float = 0f,
         feedbackAlreadyDelivered: Boolean = false,
         touch: KeyTouch? = null,
+        forcedDirection: SwipeDirection? = null,
     ) {
-        val command = resolveCommand(key.spec, deltaX, deltaY) ?: return
+        val command = resolveCommand(key.spec, deltaX, deltaY, forcedDirection) ?: return
         if (!feedbackAlreadyDelivered) {
             performConfiguredHaptic(soundEffect = keySoundEffect(command))
         } else if (isConfirmationCommand(command)) {
@@ -8474,13 +8489,17 @@ class KeytaoKeyboardView @JvmOverloads constructor(
     private fun shouldAcceptKeyRelease(touch: KeyTouch, x: Float, y: Float): Boolean {
         val key = touch.key
         if (isSpaceKey(key.spec) && hasActiveComposition()) return true
+        if (touch.swipeLatch != null) return true
         if (key.rect.contains(x, y)) return true
         when (touchSwipeDirection(touch, x, y)) {
             SwipeDirection.LEFT, SwipeDirection.RIGHT -> return true
             SwipeDirection.TAP -> return false
             else -> Unit
         }
-        val horizontalLimit = max(touchSlop * 2f, key.rect.width() * 0.65f)
+        val horizontalLimit = max(
+            max(touchSlop * 2f, key.rect.width() * 0.65f),
+            abs(y - touch.downY) * KeytaoImeInteractionTuning.SWIPE_RELEASE_CONE_RATIO,
+        )
         return abs(x - touch.downX) <= horizontalLimit
     }
 
