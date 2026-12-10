@@ -676,7 +676,8 @@ enum KeyTaoSwipeDirection: Equatable {
 /// Same rule as Android's swipeDirection: left/right only count on keys that set one;
 /// otherwise dy alone decides, as before.
 func keyTaoSwipeDirection(dx: CGFloat, dy: CGFloat, threshold: CGFloat, horizontalEnabled: Bool) -> KeyTaoSwipeDirection {
-    if horizontalEnabled, abs(dx) >= threshold, abs(dx) > abs(dy) {
+    if horizontalEnabled, abs(dx) >= threshold,
+       abs(dx) > abs(dy) * KeyTaoIMEInteractionTuning.swipeHorizontalAxisRatio {
         return dx < 0 ? .left : .right
     }
     if abs(dy) >= threshold {
@@ -731,6 +732,8 @@ public enum KeyTaoIMEInteractionTuning {
     public static let longPressDelayDefaultMs = 300
     public static let longPressDelayMaxMs = 700
     public static let slideRetargetHysteresis: CGFloat = 8
+    public static let swipeHorizontalAxisRatio: CGFloat = 1.2
+    public static let swipeReleaseConeRatio: CGFloat = 0.9
     public static let bounceIntervalMs = 40
     public static let bounceDistance: CGFloat = 12.6
     public static let backspaceHoldTolerance: CGFloat = 8

@@ -168,6 +168,7 @@ final class KeyTaoIOSKeyboardView: UIView {
         var currentTouchPoint: CGPoint
         let touchStartUptime: TimeInterval
         var longPressConsumed = false
+        var swipeLatch: KeyTaoSwipeDirection?
         var backspaceGestureUnits = 0
         var backspaceGestureConsumed = false
         var pressedStackIndex: Int?
@@ -2437,7 +2438,16 @@ final class KeyTaoIOSKeyboardView: UIView {
             threshold: config.swipeThresholdDp,
             horizontalEnabled: horizontalSwipeEnabled(currentTouch.originKey.spec)
         )
-        if direction != .tap {
+        var latch = currentTouch.swipeLatch
+        if latch != nil, currentTouch.originKey.rect.contains(point) {
+            latch = nil
+            activeTouches.move(identifier) { $0.swipeLatch = nil }
+        }
+        if latch == nil, direction != .tap {
+            latch = direction
+            activeTouches.move(identifier) { $0.swipeLatch = direction }
+        }
+        if latch != nil {
             if currentTouch.keyIndex != currentTouch.originKeyIndex {
                 stopLongPressAndRepeat(for: identifier)
                 activeTouches.move(identifier) { touch in
@@ -2542,7 +2552,8 @@ final class KeyTaoIOSKeyboardView: UIView {
         guard let command = resolveCommand(
             finishedTouch.key.spec,
             deltaX: onOriginKey ? point.x - finishedTouch.touchStart.x : 0,
-            deltaY: composingSpace ? 0 : point.y - finishedTouch.touchStart.y
+            deltaY: composingSpace ? 0 : point.y - finishedTouch.touchStart.y,
+            forcedDirection: finishedTouch.swipeLatch
         ) else {
             return
         }
@@ -2655,6 +2666,9 @@ final class KeyTaoIOSKeyboardView: UIView {
         if isSpaceKey(touch.key.spec), hasActiveComposition {
             return true
         }
+        if touch.swipeLatch != nil {
+            return true
+        }
         if touch.key.rect.contains(point) {
             return true
         }
@@ -2671,7 +2685,10 @@ final class KeyTaoIOSKeyboardView: UIView {
         guard abs(deltaY) >= config.swipeThresholdDp else {
             return false
         }
-        let horizontalLimit = max(CGFloat(16), touch.key.rect.width * 0.65)
+        let horizontalLimit = max(
+            max(CGFloat(16), touch.key.rect.width * 0.65),
+            abs(deltaY) * KeyTaoIMEInteractionTuning.swipeReleaseConeRatio
+        )
         return abs(point.x - touch.touchStart.x) <= horizontalLimit
     }
 
@@ -5481,12 +5498,13 @@ final class KeyTaoIOSKeyboardView: UIView {
         // As on release: left/right only while the touch is still on the key it started on.
         let deltaX = touch.keyIndex == touch.originKeyIndex ? touch.currentTouchPoint.x - touch.touchStart.x : 0
         let deltaY = touch.currentTouchPoint.y - touch.touchStart.y
-        let swiping = keyTaoSwipeDirection(
+        let direction = touch.swipeLatch ?? keyTaoSwipeDirection(
             dx: deltaX,
             dy: deltaY,
             threshold: config.swipeThresholdDp,
             horizontalEnabled: horizontalSwipeEnabled(touch.originKey.spec)
-        ) != .tap
+        )
+        let swiping = direction != .tap
         let key = swiping ? touch.originKey : touch.key
         guard isCharacterKey(key.spec) else {
             return nil
@@ -5500,7 +5518,7 @@ final class KeyTaoIOSKeyboardView: UIView {
                 return nil
             }
         }
-        guard let command = resolveCommand(key.spec, deltaX: deltaX, deltaY: deltaY), [
+        guard let command = resolveCommand(key.spec, deltaX: deltaX, deltaY: deltaY, forcedDirection: direction), [
             KeyTaoCommandType.input,
             KeyTaoCommandType.directInput,
             KeyTaoCommandType.rimeInput,
@@ -8374,9 +8392,10 @@ final class KeyTaoIOSKeyboardView: UIView {
     private func resolveCommand(
         _ key: KeyTaoKeySpec,
         deltaX: CGFloat = 0,
-        deltaY: CGFloat
+        deltaY: CGFloat,
+        forcedDirection: KeyTaoSwipeDirection? = nil
     ) -> KeyTaoKeyCommand? {
-        let direction = keyTaoSwipeDirection(
+        let direction = forcedDirection ?? keyTaoSwipeDirection(
             dx: deltaX,
             dy: deltaY,
             threshold: config.swipeThresholdDp,
