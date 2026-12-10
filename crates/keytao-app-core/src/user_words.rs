@@ -856,10 +856,10 @@ fn user_path(
         let mut temporary = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
         temporary.write_all(&bytes)?;
         temporary.as_file().sync_all()?;
-        match temporary.persist_noclobber(&path) {
-            Ok(_) => {}
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(CoreError::Io(error.error)),
+        match crate::package_fs::persist_new_file(temporary, &path) { // persist_noclobber needs RENAME_NOREPLACE, which Android 15 storage rejects
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(CoreError::Io(error)),
         }
     }
     Ok(path)
